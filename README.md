@@ -1,12 +1,13 @@
 # Fulmen
 
-Fulmen is a desktop wallet for **SeqLN**, the Sequentia Lightning Network. It is a
+Fulmen is a desktop wallet for **SeqLN**, a Lightning node for Sequentia and Bitcoin
+(a fork of [Core Lightning](https://github.com/ElementsProject/lightning)). It is a
 lean Electron app (Linux and Windows) that ships with a bundled SeqLN node: you
 install one thing, point it at a Sequentia node's RPC, and get Lightning on
 Sequentia with no manual node setup. It is non-custodial: the Lightning node runs
 on your machine and its keys never leave it.
 
-What it surfaces is what makes SeqLN different from vanilla Lightning:
+What it surfaces is what makes SeqLN different from Lightning on Bitcoin:
 
 - **Asset channels**: every channel carries one issued asset, and the UI shows
   which one.
@@ -25,13 +26,13 @@ What it surfaces is what makes SeqLN different from vanilla Lightning:
 ## Where this fits in the Sequentia ecosystem
 
 Sequentia is a Bitcoin sidechain for asset tokenization and disintermediated
-exchanges, built as a fork of Blockstream Elements 23.3.3. Protocol documentation
+exchanges, built as a fork of Blockstream Elements. Protocol documentation
 lives in the node repo:
 [Sequentia `doc/sequentia/`](https://github.com/ConcatenaLabs/Sequentia/tree/HEAD/doc/sequentia).
 
 | Repo | One-liner |
 |---|---|
-| [`Sequentia`](https://github.com/ConcatenaLabs/Sequentia) | The Sequentia node (`sequentiad`, a fork of Elements 23.3.3): consensus, anchoring, proof of stake, open fee market, plus the canonical protocol documentation in `doc/sequentia/`. |
+| [`Sequentia`](https://github.com/ConcatenaLabs/Sequentia) | The Sequentia node (`sequentiad`, a fork of Elements): consensus, anchoring, proof of stake, open fee market, plus the canonical protocol documentation in `doc/sequentia/`. |
 | [`seqln`](https://github.com/ConcatenaLabs/seqln) | SeqLN: a Core Lightning fork that runs on Sequentia and Bitcoin from the same binary: asset channels, any-asset payments, pure-Lightning swaps. |
 | [`fulmen`](https://github.com/ConcatenaLabs/fulmen) | Fulmen: desktop (Electron) wallet for SeqLN with a bundled Lightning node. |
 | [`seqdex`](https://github.com/ConcatenaLabs/seqdex) | SeqDEX: non-custodial atomic-swap DEX with an on-chain covenant order book (SeqOB) served over a relay, same-chain swaps, and cross-chain BTC↔asset swaps made safe by Bitcoin anchoring. |
