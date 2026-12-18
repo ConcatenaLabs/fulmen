@@ -316,9 +316,12 @@ src/main/cln.js         CLN JSON-RPC client over the lightning-rpc unix socket
 src/main/cln-rest.js    clnrest (REST + rune) transport
 src/main/preload.js     the only API the renderer sees (window.fulmen)
 src/renderer/           UI: Overview, Channels, Pay, Receive, Settings, onboarding
+src/renderer/payplan.js payment and invoice planning (runs in renderer and Node)
+test/                   unit tests (npm test, Node's built-in test runner)
+docs/                   operator-gateways-cli.md (lightning-cli guide) and design notes
 build/make-seqln-bundle.sh   stage a relocatable SeqLN runtime (Linux x64)
 build/make-wsl-rootfs.sh     build the WSL2 rootfs tar for Windows
-build/make-icon.js           regenerate build/icon.png (pure Node)
+build/make-icon.js           regenerate build/icon.png (pure Node; npm run icon)
 build/wsl/README.md          rootfs layout contract
 .github/workflows/win-installer.yml   NSIS installer build (Windows runner)
 ```
@@ -372,6 +375,9 @@ The layout contract with `src/main/node.js` is documented in
 
 ### Package
 
+Build `build/seqln-linux-x64` (`npm run bundle:seqln`) before `dist:linux`, and
+`build/wsl/Fulmen-seqln-rootfs.tar` (`npm run bundle:rootfs`) before `dist:win`:
+
 ```
 npm run dist:linux   # AppImage (embeds build/seqln-linux-x64 via extraResources)
 npm run dist:win     # Windows zip (embeds the rootfs tar; buildable on Linux)
@@ -381,9 +387,15 @@ npm run dist         # both
 The one-file NSIS installer (`Fulmen-Setup-<version>.exe`) is built by the
 `windows-installer` GitHub Actions workflow on a Windows runner (electron-builder
 needs to edit the installer executable, which requires wine on Linux; on Windows
-it also stamps the icon and version metadata). Trigger it manually
-(`workflow_dispatch`); it fetches the rootfs tar from the download host.
-All artifacts are unsigned.
+it also stamps the icon and version metadata). The workflow is `workflow_dispatch`
+only (it never runs on push), fetches the rootfs tar from the URL passed in its
+`rootfs_url` input, builds with `--publish never`, and uploads the installer as a
+CI artifact. Nothing auto-publishes a release; publishing is a manual step.
+
+For a release, bump `version` in `package.json` (artifact filenames are templated
+from it), and update the default `rootfs_url` in
+`.github/workflows/win-installer.yml` when publishing a new WSL rootfs. All
+artifacts are unsigned.
 
 ### Tests
 
@@ -406,9 +418,9 @@ node src/main/cln-rest.js 127.0.0.1 9737 http <rune>
 node src/main/node.js <lightningdPath> sequentia-testnet <lightningDir> <libDir> <cliPath> 127.0.0.1 18332 <rpcuser> <rpcpass>
 ```
 
-PRs go against `master`. Never commit secrets: no runes, RPC credentials,
-`hsm_secret`, or node data; the bundle and rootfs outputs are already
-git-ignored.
+PRs go against `master`. Never commit secrets: no keys, seeds, runes, macaroons,
+RPC credentials, `.env` files, `hsm_secret`, or node data; the bundle and rootfs
+outputs are already git-ignored.
 
 ## License
 
