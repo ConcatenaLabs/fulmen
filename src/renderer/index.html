@@ -91,6 +91,9 @@
         <div class="hint" id="pay-hint">An invoice that names an asset is paid in it. For one that names none, choose the asset: the payment travels over channels in that asset only.</div>
         <div id="pay-review" class="review" hidden>
           <div id="pay-summary"></div>
+          <div id="pay-desc" class="pay-desc" hidden></div>
+          <div id="pay-asset-warn" class="pay-warn" hidden></div>
+          <label id="pay-asset-ack-row" class="ob-opt" hidden><input type="checkbox" id="pay-asset-ack"> <span id="pay-asset-ack-text"></span></label>
           <div id="pay-lock" class="lock"></div>
           <div class="form-row">
             <button id="pay-confirm" class="primary">Pay</button>
@@ -141,11 +144,15 @@
           <input id="rest-port" placeholder="clnrest port" inputmode="numeric" style="flex:0 0 120px">
           <select id="rest-proto" style="flex:0 0 100px"><option value="https">https</option><option value="http">http</option></select>
         </div>
-        <div class="form-row">
+        <div class="form-row" style="margin-top:10px">
+          <input id="rest-ca" placeholder="CA cert path (optional, e.g. /path/to/ca.pem)">
+          <input id="rest-fp" placeholder="TLS SHA-256 cert fingerprint (optional, for self-signed)">
+        </div>
+        <div class="form-row" style="margin-top:10px">
           <input id="rest-rune" placeholder="rune (from `lightning-cli createrune`)">
           <button id="rest-save" class="primary">Connect</button>
         </div>
-        <div class="hint">Fulmen calls your node's clnrest API over TCP. On a self-signed https localhost cert it doesn't verify.</div>
+        <div class="hint">Fulmen verifies HTTPS certificates by default. For a self-signed clnrest node, supply its <code>ca.pem</code> path or its 64-hex server certificate SHA-256 fingerprint.</div>
         <div id="rest-msg" class="msg"></div>
       </div>
       <div class="about">

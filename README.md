@@ -281,19 +281,19 @@ Three transports, selected automatically:
   never appears on argv), and speaks CLN JSON-RPC over the `lightning-rpc` unix
   socket (`src/main/cln.js`, dependency-free).
 - **Managed node, Windows**: Fulmen spawns `lightningd` inside the `fulmen-seqln`
-  WSL distro with the `clnrest` plugin (HTTP on `127.0.0.1`, port 9737 for
-  sequentia-testnet, 9738 for testnet4), mints a rune with `createrune` on first
-  start (then reuses it), and speaks clnrest over localhost TCP
-  (`src/main/cln-rest.js`), since unix sockets across the WSL boundary are
-  unreliable. If your chain node runs on the Windows host and `127.0.0.1` is not
-  reachable from inside WSL (NAT networking), Fulmen probes and falls back to
-  the WSL default gateway; you may need `rpcallowip` for the WSL subnet in your
-  node config.
+  WSL distro with the `clnrest` plugin (HTTPS on `127.0.0.1`, port 9737 for
+  sequentia-testnet, 9738 for testnet4), loads the node's `ca.pem`, mints a rune
+  with `createrune` on first start (then reuses it), and speaks clnrest over
+  localhost TCP (`src/main/cln-rest.js`), since unix sockets across the WSL
+  boundary are unreliable. If your chain node runs on the Windows host and
+  `127.0.0.1` is not reachable from inside WSL (NAT networking), Fulmen probes
+  and falls back to the WSL default gateway; you may need `rpcallowip` for the
+  WSL subnet in your node config.
 - **External node**: point Fulmen at any SeqLN you run yourself, either a local
   `lightning-rpc` socket path or a remote clnrest endpoint (host, port,
-  http/https, rune). On https, the certificate is not verified (clnrest's
-  localhost cert is self-signed); do not treat remote https clnrest as
-  authenticated transport security.
+  http/https, rune). On https, Fulmen verifies the server certificate by
+  default; for a self-signed clnrest certificate, provide its `ca.pem` path or
+  its 64-hex SHA-256 certificate fingerprint.
 
 SeqLN itself needs a chain backend, and its `bcli` plugin does not speak HTTP:
 it shells out to a chain CLI, invoked under the legacy name `elements-cli` on
@@ -388,12 +388,13 @@ The one-file NSIS installer (`Fulmen-Setup-<version>.exe`) is built by the
 `windows-installer` GitHub Actions workflow on a Windows runner (electron-builder
 needs to edit the installer executable, which requires wine on Linux; on Windows
 it also stamps the icon and version metadata). The workflow is `workflow_dispatch`
-only (it never runs on push), fetches the rootfs tar from the URL passed in its
-`rootfs_url` input, builds with `--publish never`, and uploads the installer as a
-CI artifact. Nothing auto-publishes a release; publishing is a manual step.
+only (it never runs on push), fetches the rootfs tar over HTTPS from its
+`rootfs_url` input, verifies its SHA-256 digest against `rootfs_sha256`, runs
+`npm test`, builds with `--publish never`, and uploads the installer as a CI
+artifact. Nothing auto-publishes a release; publishing is a manual step.
 
 For a release, bump `version` in `package.json` (artifact filenames are templated
-from it), and update the default `rootfs_url` in
+from it), and update the default `rootfs_url` and `rootfs_sha256` in
 `.github/workflows/win-installer.yml` when publishing a new WSL rootfs. All
 artifacts are unsigned.
 
@@ -412,7 +413,7 @@ The transports and the node manager each have a headless smoke mode:
 node src/main/cln.js ~/.fulmen/seqln/sequentia-testnet/sequentia-testnet/lightning-rpc
 
 # clnrest transport
-node src/main/cln-rest.js 127.0.0.1 9737 http <rune>
+node src/main/cln-rest.js 127.0.0.1 9737 https <rune> [ca.pem|sha256]
 
 # NodeManager: start a managed node, getinfo, stop (see node.js for all args)
 node src/main/node.js <lightningdPath> sequentia-testnet <lightningDir> <libDir> <cliPath> 127.0.0.1 18332 <rpcuser> <rpcpass>

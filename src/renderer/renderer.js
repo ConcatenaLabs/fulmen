@@ -18,13 +18,20 @@ let CFG = null;      // config snapshot from main
 let STATUS = null;   // last node-status snapshot
 let NET = '';        // the connected node's network, as its getinfo names it
 
-const { planPayment, planInvoice, isSequentiaNetwork } = window.FulmenPlan;
+const {
+  planPayment,
+  planInvoice,
+  planWithdraw,
+  fmtAtoms,
+  parseMsat,
+  MAX_U64,
+  isSequentiaNetwork,
+} = window.FulmenPlan;
 // The connected node's own network decides; before it answers, the network
 // Fulmen manages.
 const nodeNetwork = () => NET || (CFG && CFG.activeNetwork) || '';
 const onBitcoinNet = () => !isSequentiaNetwork(nodeNetwork());
 const assetLabel = (id) => !id ? (onBitcoinNet() ? 'BTC' : 'no asset') : (KNOWN_ASSETS[id] || (id.slice(0, 8) + '…'));
-const fmtAtoms = (msat) => Number((BigInt(String(msat || 0).replace(/msat$/, '')) / 1000n)).toLocaleString('en-US');
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 
 async function reloadCfg() { CFG = await window.fulmen.getConfig(); return CFG; }
@@ -95,7 +102,7 @@ async function loadOverview() {
 
     const [funds, chans] = await Promise.all([rpc('listfunds'), rpc('listpeerchannels')]);
     const by = {}; // asset -> { onchain, channel }
-    const bump = (a, field, msat) => { (by[a] ||= { onchain: 0n, channel: 0n })[field] += BigInt(msat || 0); };
+    const bump = (a, field, msat) => { (by[a] ||= { onchain: 0n, channel: 0n })[field] += parseMsat(msat); };
     for (const o of (funds.outputs || [])) if (!o.reserved) bump(o.asset || '', 'onchain', o.amount_msat);
     for (const c of (chans.channels || [])) if (c.state === 'CHANNELD_NORMAL') bump(c.channel_asset || '', 'channel', c.to_us_msat);
 
@@ -146,7 +153,7 @@ async function loadChannels() {
       at.appendChild(pill); tr.appendChild(at);
       const st = el('td'); st.appendChild(el('span', 'pill ' + (c.state === 'CHANNELD_NORMAL' ? 'st-normal' : 'st-other'), (c.state || '').replace('CHANNELD_', ''))); tr.appendChild(st);
       tr.appendChild(el('td', 'num', fmtAtoms(c.to_us_msat)));
-      tr.appendChild(el('td', 'num', fmtAtoms((BigInt(c.total_msat || 0) - BigInt(c.to_us_msat || 0)).toString())));
+      tr.appendChild(el('td', 'num', fmtAtoms((parseMsat(c.total_msat) - parseMsat(c.to_us_msat)).toString())));
       const act = el('td');
       if (c.state === 'CHANNELD_NORMAL' || c.state === 'CHANNELD_AWAITING_LOCKIN') {
         const b = el('button', 'ghost', 'Close');
@@ -172,12 +179,15 @@ $('#ch-open').addEventListener('click', async () => {
   const peer = $('#ch-peer').value.trim(), amount = $('#ch-amount').value.trim(), asset = $('#ch-asset').value;
   try {
     if (!onBitcoinNet() && !asset) throw new Error('Choose the asset the channel holds.');
+    if (amount && (!/^[0-9]+$/.test(amount) || BigInt(amount) <= 0n || BigInt(amount) > MAX_U64)) {
+      throw new Error('The amount is a whole number of atoms.');
+    }
     if (peer.includes('@')) {
       const [id, addr] = peer.split('@'); const [host, port] = addr.split(':');
       await rpc('connect', { id, host, port: port ? Number(port) : undefined });
     }
     const id = peer.split('@')[0];
-    const params = { id, amount: amount || 'all' };
+    const params = { id, amount: amount ? `${BigInt(amount).toString(10)}sat` : 'all' };
     if (asset) params.asset = asset;
     const r = await rpc('fundchannel', params);
     msg.className = 'msg ok'; msg.textContent = 'Opened. channel_id ' + (r.channel_id || '').slice(0, 20) + '… txid ' + (r.txid || '').slice(0, 16) + '…';
@@ -187,12 +197,14 @@ $('#ch-open').addEventListener('click', async () => {
 
 // --- assets ------------------------------------------------------------------
 // One <option> per asset id, labelled; the first option ("Choose an asset")
-// stays, so nothing is picked for the user unless only one asset is there.
-function fillAssetSelect(sel, assets) {
+// stays. When `autoSelectSingle` is false (used on Pay), even a single channel
+// asset is never silently pre-selected so an asset-less BOLT11 invoice cannot
+// bind to a high-value asset without explicit user choice.
+function fillAssetSelect(sel, assets, autoSelectSingle = true) {
   const cur = sel.value;
   while (sel.options.length > 1) sel.remove(1);
   for (const a of [...assets].sort()) { const o = el('option'); o.value = a; o.textContent = assetLabel(a) + ' · ' + a.slice(0, 12) + '…'; sel.appendChild(o); }
-  sel.value = assets.has(cur) ? cur : (assets.size === 1 ? [...assets][0] : '');
+  sel.value = assets.has(cur) ? cur : (autoSelectSingle && assets.size === 1 ? [...assets][0] : '');
   // Bitcoin has no assets: BTC is all there is.
   sel.hidden = onBitcoinNet();
 }
@@ -204,8 +216,8 @@ async function loadAssets() {
     const chans = await rpc('listpeerchannels');
     const seen = new Set();
     for (const c of (chans.channels || [])) if (c.channel_asset) seen.add(c.channel_asset);
-    fillAssetSelect($('#pay-asset'), seen);
-    fillAssetSelect($('#rc-asset'), seen);
+    fillAssetSelect($('#pay-asset'), seen, false);
+    fillAssetSelect($('#rc-asset'), seen, true);
     $('#pay-hint').hidden = onBitcoinNet();
     $('#rc-hint').hidden = onBitcoinNet();
   } catch {}
@@ -218,7 +230,7 @@ async function loadFundingAssets() {
     const funds = await rpc('listfunds');
     const seen = new Set();
     for (const o of (funds.outputs || [])) if (o.asset && o.status === 'confirmed' && !o.reserved) seen.add(o.asset);
-    fillAssetSelect($('#ch-asset'), seen);
+    fillAssetSelect($('#ch-asset'), seen, true);
   } catch {}
 }
 
@@ -228,7 +240,7 @@ async function loadOnchainAssets() {
     const funds = await rpc('listfunds');
     const seen = new Set();
     for (const o of (funds.outputs || [])) if (o.asset && o.status === 'confirmed' && !o.reserved) seen.add(o.asset);
-    fillAssetSelect($('#oc-asset'), seen);
+    fillAssetSelect($('#oc-asset'), seen, true);
   } catch {}
 }
 $('#oc-addr-go').addEventListener('click', async () => {
@@ -238,13 +250,9 @@ $('#oc-addr-go').addEventListener('click', async () => {
 $('#oc-send').addEventListener('click', async () => {
   const msg = $('#oc-msg'); msg.className = 'msg'; msg.textContent = 'Sending…';
   try {
-    const dest = $('#oc-dest').value.trim(), amount = $('#oc-amount').value.trim(), asset = $('#oc-asset').value;
-    if (!dest) throw new Error('Name the address to send to.');
-    if (amount && !/^[0-9]+$/.test(amount)) throw new Error('The amount is a whole number of atoms.');
-    if (!onBitcoinNet() && !asset) throw new Error('Choose the asset to send.');
-    const params = { destination: dest, satoshi: amount ? Number(amount) : 'all' };
-    if (asset && !onBitcoinNet()) params.asset = asset;
-    const r = await rpc('withdraw', params);
+    const plan = planWithdraw(nodeNetwork(), $('#oc-dest').value, $('#oc-amount').value, $('#oc-asset').value);
+    if (!plan.ok) throw new Error(plan.reason);
+    const r = await rpc('withdraw', plan.params);
     msg.className = 'msg ok'; msg.textContent = 'Sent: ' + (r.txid || '');
     loadOverview(); loadOnchainAssets();
   } catch (e) { msg.className = 'msg bad'; msg.textContent = String(e.message || e); }
@@ -257,8 +265,29 @@ $('#oc-send').addEventListener('click', async () => {
 let PENDING_PAY = null;
 const payMsg = (cls, text) => { const m = $('#pay-msg'); m.className = 'msg' + (cls ? ' ' + cls : ''); m.textContent = text; };
 
+function resetPayReview() {
+  $('#pay-review').hidden = true;
+  $('#pay-desc').hidden = true;
+  $('#pay-desc').textContent = '';
+  $('#pay-asset-warn').hidden = true;
+  $('#pay-asset-warn').textContent = '';
+  $('#pay-asset-ack-row').hidden = true;
+  $('#pay-asset-ack').checked = false;
+  $('#pay-confirm').disabled = false;
+  PENDING_PAY = null;
+}
+
+$('#pay-inv').addEventListener('input', () => { if (PENDING_PAY) resetPayReview(); });
+$('#pay-asset').addEventListener('change', () => { if (PENDING_PAY) resetPayReview(); });
+$('#pay-asset-ack').addEventListener('change', () => {
+  if (PENDING_PAY && PENDING_PAY.requiresAssetConfirm) {
+    $('#pay-confirm').disabled = !$('#pay-asset-ack').checked;
+  }
+});
+
 $('#pay-go').addEventListener('click', async () => {
-  $('#pay-review').hidden = true; PENDING_PAY = null; payMsg('', 'Reading the invoice…');
+  resetPayReview();
+  payMsg('', 'Reading the invoice…');
   const inv = $('#pay-inv').value.trim();
   try {
     if (!inv) throw new Error('Paste an invoice first.');
@@ -266,16 +295,26 @@ $('#pay-go').addEventListener('click', async () => {
     const d = await rpc('decode', { string: inv });
     const plan = planPayment(Object.assign({ bolt11: inv }, d), nodeNetwork(), onBitcoinNet() ? '' : $('#pay-asset').value);
     if (!plan.ok) { payMsg('bad', plan.reason); return; }
-    if (plan.asset) { $('#pay-asset').value = plan.asset; }
     const what = plan.asset ? assetLabel(plan.asset) : (onBitcoinNet() ? 'sats' : '');
-    $('#pay-summary').textContent = `${fmtAtoms(plan.amountMsat)} ${what} to ${plan.payee ? plan.payee.slice(0, 16) + '…' : 'the payee'}${d.description ? ': ' + d.description : ''}`;
+    $('#pay-summary').textContent = `${fmtAtoms(plan.amountMsat)} ${what} to ${plan.payee ? plan.payee.slice(0, 16) + '…' : 'the payee'}`;
+    if (plan.description) {
+      $('#pay-desc').textContent = 'Invoice description: ' + plan.description;
+      $('#pay-desc').hidden = false;
+    }
+    if (plan.requiresAssetConfirm) {
+      $('#pay-asset-warn').textContent = `Warning: this invoice does not specify an asset. Paying it sends ${fmtAtoms(plan.amountMsat)} atoms of ${what}.`;
+      $('#pay-asset-warn').hidden = false;
+      $('#pay-asset-ack-text').textContent = `I confirm paying this asset-less invoice in ${what}`;
+      $('#pay-asset-ack-row').hidden = false;
+      $('#pay-confirm').disabled = true;
+    }
     $('#pay-lock').textContent = plan.lockText;
     $('#pay-review').hidden = false;
     PENDING_PAY = plan;
     payMsg('', '');
   } catch (e) { payMsg('bad', String(e.message || e)); }
 });
-$('#pay-cancel').addEventListener('click', () => { $('#pay-review').hidden = true; PENDING_PAY = null; payMsg('', ''); });
+$('#pay-cancel').addEventListener('click', () => { resetPayReview(); payMsg('', ''); });
 
 // A payment the payee holds (a hold invoice, such as an Ark operator's) can
 // outlast the call: then Fulmen follows it until it completes or comes back.
@@ -293,7 +332,11 @@ async function followPayment(bolt11, lockText) {
 
 $('#pay-confirm').addEventListener('click', async () => {
   const plan = PENDING_PAY; if (!plan) return;
-  $('#pay-review').hidden = true; PENDING_PAY = null;
+  if (plan.requiresAssetConfirm && !$('#pay-asset-ack').checked) {
+    payMsg('bad', 'Confirm the asset before paying an invoice that names none.');
+    return;
+  }
+  resetPayReview();
   payMsg('', 'Paying…');
   try {
     const r = await rpc('pay', plan.params);
@@ -389,7 +432,10 @@ function renderManagedNodes() {
       });
       await reloadCfg();
     };
-    bSave.addEventListener('click', async () => { await save(); msg.className = 'msg ok'; msg.textContent = 'Saved.'; renderNetSwitch(); });
+    bSave.addEventListener('click', async () => {
+      try { await save(); msg.className = 'msg ok'; msg.textContent = 'Saved.'; renderNetSwitch(); }
+      catch (e) { msg.className = 'msg bad'; msg.textContent = String(e.message || e); }
+    });
     bTest.addEventListener('click', async () => {
       msg.className = 'msg'; msg.textContent = 'Testing…';
       try {
@@ -472,6 +518,8 @@ $('#rest-save').addEventListener('click', async () => {
       port: Number($('#rest-port').value.trim()),
       protocol: $('#rest-proto').value,
       rune: $('#rest-rune').value.trim(),
+      caCertPath: $('#rest-ca').value.trim() || undefined,
+      certFingerprint: $('#rest-fp').value.trim() || undefined,
     });
     await reloadCfg();
     await refreshConn(); msg.className = 'msg ok'; msg.textContent = 'Connected.'; loadOverview();
@@ -607,6 +655,8 @@ function wireOnboarding() {
   $('#rest-port').value = t.port || '';
   if (t.protocol) $('#rest-proto').value = t.protocol;
   $('#rest-rune').value = t.rune || '';
+  $('#rest-ca').value = t.caCertPath || '';
+  $('#rest-fp').value = t.certFingerprint || '';
   $('#about-version').textContent = 'Fulmen ' + (CFG.appVersion || '') + (CFG.bundled ? ', bundled SeqLN runtime' : '');
   wireOnboarding();
   renderManagedNodes();

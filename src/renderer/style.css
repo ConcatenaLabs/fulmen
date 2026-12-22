@@ -144,4 +144,6 @@ td.num, th.num { text-align: right; font-family: var(--mono); }
 
 .review { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--gold); border-radius: 8px; background: var(--panel2); }
 .review #pay-summary { font-size: 14px; }
+.review .pay-desc { color: var(--dim); font-size: 13px; margin-top: 4px; word-break: break-word; }
+.review .pay-warn { color: var(--red); font-size: 13px; margin-top: 8px; font-weight: 600; }
 .review .lock { color: var(--dim); font-size: 13px; margin: 8px 0 4px; }
