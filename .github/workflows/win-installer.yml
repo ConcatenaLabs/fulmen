@@ -5,14 +5,19 @@ name: windows-installer
 # and the exe also gets its proper icon + version metadata.
 #
 # The WSL rootfs (built on the dev machine by build/make-wsl-rootfs.sh, too
-# large for git) is fetched from the public Sequentia testnet download host.
+# large for git) is fetched over HTTPS and verified against its expected SHA-256
+# digest before packaging.
 on:
   workflow_dispatch:
     inputs:
       rootfs_url:
-        description: URL of the SeqLN WSL rootfs tar
+        description: HTTPS URL of the SeqLN WSL rootfs tar
         required: false
         default: https://sequentiatestnet.com/download/Fulmen-seqln-rootfs-0.2.0.tar
+      rootfs_sha256:
+        description: Expected 64-hex SHA-256 digest of the SeqLN WSL rootfs tar
+        required: true
+        default: 9b6aebb8b84ae5af43bfda5096bff0b05ffd6aec26365e4b9c6a753b13de7867
 
 jobs:
   installer:
@@ -22,14 +27,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Fetch WSL rootfs
+      - name: Fetch and verify WSL rootfs
         shell: bash
+        env:
+          ROOTFS_URL: ${{ inputs.rootfs_url || github.event.inputs.rootfs_url }}
+          ROOTFS_SHA256: ${{ inputs.rootfs_sha256 || github.event.inputs.rootfs_sha256 }}
         run: |
+          set -euo pipefail
+          if [[ ! "$ROOTFS_URL" =~ ^https://[A-Za-z0-9._:/%-]+$ ]]; then
+            echo "Refusing non-HTTPS or malformed rootfs URL" >&2
+            exit 1
+          fi
+          if [[ ! "$ROOTFS_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            echo "Missing or invalid 64-hex SHA-256 digest" >&2
+            exit 1
+          fi
           mkdir -p build/wsl
-          curl -fL --retry 5 -o build/wsl/Fulmen-seqln-rootfs.tar "${{ github.event.inputs.rootfs_url }}"
+          curl -fL --proto '=https' --tlsv1.2 --retry 5 -o build/wsl/Fulmen-seqln-rootfs.tar -- "$ROOTFS_URL"
+          printf '%s  %s\n' "${ROOTFS_SHA256,,}" "build/wsl/Fulmen-seqln-rootfs.tar" | sha256sum -c -
           ls -la build/wsl/
       - name: Install deps
         run: npm install
+      - name: Run unit tests
+        shell: bash
+        run: npm test
       - name: Build NSIS installer
         # native Windows: let electron-builder stamp icon/version into the exe
         shell: bash

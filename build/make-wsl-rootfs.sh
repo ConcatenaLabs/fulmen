@@ -3,8 +3,9 @@
 # on Windows to run SeqLN (Core Lightning is POSIX-only, no native Windows).
 #
 # Dockerless: WSL `--import` just wants a tarball of a Linux root filesystem,
-# so we take Ubuntu Base (a ~30 MB plain rootfs tarball), overlay /opt/seqln,
-# and repack with root ownership. No docker daemon, no chroot, no sudo.
+# so we take Ubuntu Base (a ~30 MB plain rootfs tarball), verify its SHA-256
+# digest, overlay /opt/seqln, and repack with root ownership. No docker daemon,
+# no chroot, no sudo.
 #
 # Rootfs contract (matched by src/main/node.js _startWSL):
 #   /opt/seqln/bin/      lightningd + subdaemons NEXT to it (in-tree resolution),
@@ -20,16 +21,21 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 BUNDLE=${BUNDLE:-$HERE/seqln-linux-x64}
 CLNREST=${CLNREST:-$HOME/seqln/target/release/clnrest}
 BASE_URL=${BASE_URL:-https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.3-base-amd64.tar.gz}
+BASE_SHA256=${BASE_SHA256:-6bc2cde3930ad088b3bb46fa45279e96d25bc3810f209850ecbe4722711874f9}
 CACHE="$HERE/cache"
 STAGE="$HERE/wsl/rootfs-stage"
 OUT="$HERE/wsl/Fulmen-seqln-rootfs.tar"
+
+[[ "$BASE_URL" =~ ^https:// ]] || { echo "BASE_URL must use https://" >&2; exit 1; }
+[[ "$BASE_SHA256" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "BASE_SHA256 must be a 64-character hex SHA-256 digest" >&2; exit 1; }
 
 [ -x "$BUNDLE/bin/lightningd" ] || { echo "run make-seqln-bundle.sh first ($BUNDLE missing)"; exit 1; }
 [ -x "$CLNREST" ] || { echo "clnrest not found at $CLNREST (cargo build --release in seqln)"; exit 1; }
 
 mkdir -p "$CACHE" "$HERE/wsl"
 base="$CACHE/$(basename "$BASE_URL")"
-[ -s "$base" ] || curl -fL --retry 3 -o "$base" "$BASE_URL"
+[ -s "$base" ] || curl -fL --proto '=https' --tlsv1.2 --retry 3 -o "$base" -- "$BASE_URL"
+printf '%s  %s\n' "${BASE_SHA256,,}" "$base" | sha256sum -c -
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
@@ -60,4 +66,5 @@ tar -tf "$OUT" ./opt/seqln/bin/lightningd ./opt/seqln/plugins/clnrest ./opt/seql
   ./opt/seqln/bin/elements-cli ./opt/seqln/bin/bitcoin-cli ./opt/seqln/lib/libsqlite3.so.0 \
   ./opt/seqln/lib/libsodium.so.23 ./usr/bin/sh > /dev/null
 du -h "$OUT"
+sha256sum "$OUT"
 echo "ROOTFS OK -> $OUT"
